@@ -1,31 +1,61 @@
-# RF Sentinel Mini — Wear OS starter project
+# RF Phantasma — Wear OS BLE + WiFi device scanner
 
-A small, standalone Wear OS BLE advertisement viewer with a round radar-style RSSI plot, basic manufacturer company-ID display, service UUID preview, compass heading and barometric pressure.
+A small, standalone Wear OS app that lists nearby Bluetooth LE and WiFi devices
+on a round face: color-coded single-line rows with signal sparklines, a radar
+with tappable blips, per-device detail pages, and a full filters/settings page.
+
+## Features
+
+- **Passive discovery** — BLE advertisements plus WiFi access points (SSID,
+  security, signal). Receive-only; the app never connects to or transmits to
+  anything it finds.
+- **Flagging heuristics** — keyword matching over device name, manufacturer
+  company ID, service UUID text and raw advert payload (bodycam / police /
+  ALPR / tracker / drone names), with **confidence tiers** (WEAK / PROBABLE /
+  STRONG) that fuse name and evidence matches.
+- **Drone Remote ID** — detects the ASTM F3411 Remote ID service UUID (0xFFFA)
+  and escalates those devices as probable drones.
+- **Cell-tower change alert** — tracks the serving LTE cell and buzzes on a
+  change (a change while parked is a classic fake-tower sign).
+- **CLOSING indicator** — rows show ▲ when a device's signal is rising fast.
+- **Vendor resolution** — Bluetooth SIG Company Identifiers subset (83 makers)
+  plus BLE appearance codes, so unnamed gear still gets a class (EARB, WATCH,
+  SPKR, TAG, PHONE…).
+- **Wrist alerts** — vibration on first flag or tier escalation, with an
+  ALL / PROB / STRONG alert threshold.
+- **Per-device ignore** — mute a noisy neighbor from its detail page
+  (persisted by MAC).
+- **Settings** — RSSI floor, hide unnamed, priority-only, sort by name,
+  buzz toggle + level, list time (30s–5m), scan mode (LP / BAL / LOWLAT),
+  WiFi scan toggle.
+- **Responsive UI** — coalesced re-rendering keeps the UI thread smooth even
+  with 60+ live devices; content band auto-adjusts to the popped-out menu.
 
 ## Important scope and limitations
 
-- This is an original lightweight companion implementation, not a port of RF Sentinel's full detection/signature database. The upstream RF Sentinel project is GPL-3.0; this starter does not copy its source or signature database.
-- BLE advertisements are received passively through Android's Bluetooth LE scanner. It does not connect to devices, transmit probes, jam, spoof, or identify a person's role.
-- Radar position is a stable visual layout based on RSSI only. It is **not** bearing, direction finding, or a reliable distance estimate.
-- Wi-Fi scanning, UWB ranging, channel sounding, GPS logging, and threat classification are not implemented in this first build. Hardware feature flags alone do not prove app-level API access or compatible peers.
-- Scanning is foreground-only and stops when the activity pauses. A 10-minute cap is included to avoid an unattended continuous scan.
-
-## UI: LIST / RADAR / MAP
-
-Default tab is **LIST**: header line (`RF SENTINEL · SCANNING` plus `● N PRIORITY · M TOTAL`), then compact single-line rows — priority-flagged devices first in orange, ordinary devices dimmed green and sorted by RSSI within each group; overflow collapses into `··· +N more`. RADAR tab keeps the RSSI plot (blips warm-colored for priority devices). MAP tab exists but shows a "not implemented" placeholder — positioning/mapping is out of scope for this build.
-
-Priority is a keyword heuristic over the advertised name + manufacturer ID + service-UUID text (bodycam/police/ALPR/DJI Remote ID/Tile/tracker/etc.), not a signature database. It is heuristic only — false positives and misses are expected.
+- This is an original lightweight implementation, not a port of RF Sentinel's
+  full detection/signature database. The upstream RF Sentinel project is
+  GPL-3.0; this project does not copy its source or signature database.
+- Flagging is a heuristic, not a signature database — false positives and
+  misses are expected. A detection says "a device advertising this text is
+  nearby", nothing more.
+- Radar position is a stable visual layout based on RSSI only. It is **not**
+  bearing, direction finding, or a reliable distance estimate.
+- WiFi scanning is system-throttled (~4 scans / 2 min) and requires location
+  permission + location services on, per Android policy.
+- Scanning is foreground-only and stops when the activity pauses. A 10-minute
+  cap avoids an unattended continuous scan.
 
 ## Build
 
-Requirements: JDK 17+, Android SDK Platform 36, Android Gradle Plugin 8.9.1, Gradle 8.11.1 or compatible wrapper.
+Requirements: JDK 17+, Android SDK Platform 36, Android Gradle Plugin 8.x,
+Gradle 9.x wrapper.
 
 ```bash
 gradle assembleDebug
 ```
 
-APK output:
-`app/build/outputs/apk/debug/app-debug.apk`
+APK output: `app/build/outputs/apk/debug/app-debug.apk`
 
 ## Install over wireless ADB
 
@@ -34,8 +64,13 @@ adb connect WATCH_IP:ADB_PORT
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Open **RF Sentinel Mini** on the watch and grant Nearby devices permission. If scanning reports no results, check Bluetooth is enabled and that the permission was granted.
+Open **RF Phantasma** on the watch and grant Nearby devices (and Location,
+for WiFi scan) permission. If scanning reports no results, check Bluetooth is
+enabled, Location services are on, and the permissions were granted.
 
-## Next hardware validation
+## Credits
 
-Run `adb shell dumpsys sensorservice` on the watch to inventory actual sensors and sampling modes. This app uses the Android accelerometer, magnetometer, and pressure sensor when exposed to third-party apps.
+Built as a stripped-down Wear OS companion inspired by
+[CIS-C0/RFSentinel](https://github.com/CIS-C0/RFSentinel) (GPL-3.0) — no
+upstream source or signature data is included. Vendor names from the
+Bluetooth SIG assigned-numbers list.
