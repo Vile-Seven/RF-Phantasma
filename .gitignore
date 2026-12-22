@@ -1,0 +1,8 @@
+app/build/
+.gradle/
+build/
+local.properties
+*.apk
+*.iml
+.idea/
+vendor_table.txt

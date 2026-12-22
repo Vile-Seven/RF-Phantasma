@@ -1,0 +1,29 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.type.watch" android:required="true" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- neverForLocation: without this flag, Android 12+ silently drops ALL scan results
+         unless Location services are enabled and ACCESS_FINE_LOCATION is granted. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <!-- No ACCESS_FINE_LOCATION: with neverForLocation the scan is not location-derived,
+         and declaring location permission can put the app on the watch's location deny list. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- v0.9.0: wrist buzz when a device is first flagged or escalates a tier. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- v0.11.0: WiFi device discovery. Android delivers WiFi scan results only
+         with ACCESS_FINE_LOCATION granted AND location services on — the app
+         asks when the user enables WIFI SCAN in settings. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <application android:theme="@style/AppTheme" android:label="RF Phantasma" android:allowBackup="false" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

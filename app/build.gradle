@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'dev.rfsentinel.mini'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'dev.rfsentinel.mini'
+        minSdk 30
+        targetSdk 35
+        versionCode 19
+        versionName '0.12.1'
+    }
+}

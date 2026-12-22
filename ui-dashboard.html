@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RF Sentinel Mini — functional prototype</title>
+<style>
+  :root { --bg:#000; }
+  * { box-sizing: border-box; }
+  body {
+    margin:0; min-height:100vh; background:#0a0f0c; display:flex;
+    align-items:center; justify-content:center; font-family:"Cascadia Mono",Consolas,monospace;
+  }
+  .watch {
+    width: min(92vw, 426px); aspect-ratio: 1/1; background:#000; border-radius:50%;
+    position:relative; overflow:hidden; box-shadow:0 0 0 3px #14231b, 0 0 60px #0d1f16 inset;
+    user-select:none;
+  }
+  .screen { position:absolute; inset:0; overflow:hidden; }
+  .hidden { display:none !important; }
+
+  /* ---------- LIST / MAP tabs ---------- */
+  .tabpanel { position:absolute; inset:0; display:flex; flex-direction:column; }
+  .hdr { color:#3f8f63; font-size: clamp(8px, 2.4vw, 11px); line-height:1.35; white-space:pre-wrap; }
+  #rows { color:#69ffaa; font-size: clamp(8px, 2.4vw, 11px); line-height:1.45; white-space:pre-wrap; margin-top:2px; }
+  #rows .prio { color:#ff6b35; }
+  #rows .dim { color:#57a97f; }
+  #rows .rssi { color:#4e8a66; }
+  #rows .rssi.prio { color:#ff6b35; }
+  #rows .more { color:#3f8f63; }
+  #rows .spark { letter-spacing:1px; }
+
+  /* ---------- RADAR tab ---------- */
+  #radarPanel { position:absolute; inset:0; }
+  #radarCanvas { position:absolute; inset:0; width:100%; height:100%; }
+  .rc { position:absolute; left:0; right:0; text-align:center; color:#69ffaa;
+        font-size: clamp(8px, 2.4vw, 11px); text-shadow:0 0 4px #000; }
+  #rcTop { top:26%; color:#3f8f63; }
+  #rcMid { top:44%; font-size: clamp(9px, 3vw, 13px); }
+  #rcBot { top:62%; }
+
+  /* ---------- bottom bar ---------- */
+  #bottom {
+    position:absolute; left:0; right:0; bottom:24%; display:flex; flex-direction:column;
+    align-items:center; gap:4%;
+  }
+  #tabs { display:flex; gap:16px; }
+  #tabs button {
+    background: transparent; color:#2e5a42; border:1px solid #1d3a29; border-radius:8px;
+    font: inherit; font-size: clamp(8px, 2.2vw, 11px); padding: 6px 14px; cursor:pointer;
+  }
+  #tabs button.on { color:#69ffaa; background:#123526; border-color:#2e8b57; }
+  #btns { display:flex; gap:16px; }
+  #btns button {
+    background:#123526; color:#69ffaa; border:1px solid #2e8b57; border-radius:10px;
+    font: inherit; font-size: clamp(8px, 2.2vw, 11px); padding: 8px 20px; cursor:pointer;
+    min-width: 74px;
+  }
+  #btns button:active { background:#1d4a35; }
+</style>
+</head>
+<body>
+<div class="watch"><div class="screen" id="screen">
+
+  <!-- LIST tab -->
+  <div class="tabpanel" id="listPanel">
+    <div class="hdr" id="hdr"></div>
+    <div id="rows"></div>
+  </div>
+
+  <!-- RADAR tab -->
+  <div class="tabpanel hidden" id="radarPanel">
+    <canvas id="radarCanvas"></canvas>
+    <div class="rc" id="rcTop"></div>
+    <div class="rc" id="rcMid"></div>
+    <div class="rc" id="rcBot"></div>
+  </div>
+
+  <!-- MAP tab -->
+  <div class="tabpanel hidden" id="mapPanel">
+    <div class="hdr" style="text-align:center;margin-top:35%;color:#3f8f63">MAP NOT IMPLEMENTED<br>PASSIVE RSSI ONLY<br>NO POSITIONING</div>
+  </div>
+
+  <!-- bottom bar -->
+  <div id="bottom">
+    <div id="tabs">
+      <button id="tabList" class="on">LIST</button>
+      <button id="tabRadar">RADAR</button>
+      <button id="tabMap">MAP</button>
+    </div>
+    <div id="btns">
+      <button id="scanBtn">SCAN</button>
+      <button id="clearBtn">CLEAR</button>
+    </div>
+  </div>
+
+</div></div>
+
+<script>
+"use strict";
+// ---------- round-screen geometry: measure the watch and inset content inside the circle ----------
+const watchEl = document.querySelector(".watch");
+function applySafeInsets() {
+  const w = watchEl.clientWidth, r = w / 2;
+  if (!w) return;
+  const setPad = (sel, topFrac, botFrac) => {
+    const el = document.querySelector(sel);
+    const top = w * topFrac, bot = w * botFrac;
+    // Content spans y in [top, w-bot]; it must fit the NARROWEST chord across that
+    // whole range, so use the min half-chord at both extremes and pad symmetrically.
+    const halfAt = dy => Math.max(0, Math.sqrt(Math.max(0, r*r - dy*dy)));
+    const minHalf = Math.min(halfAt(Math.abs(w/2 - top)), halfAt(Math.abs(w/2 - (w - bot))));
+    // pad to the chord plus a ~1% gutter so glyphs don't touch the ring
+    const pad = Math.min(Math.max(0, w/2 - minHalf + w * 0.01), w * 0.30);
+    el.style.paddingLeft = pad + "px";
+    el.style.paddingRight = pad + "px";
+    el.style.paddingTop = top + "px";
+    el.style.paddingBottom = bot + "px";
+  };
+  setPad("#listPanel", 0.10, 0.24);
+  setPad("#mapPanel", 0.10, 0.24);
+  document.getElementById("bottom").style.padding = "0 " + (w * 0.14) + "px";
+}
+addEventListener("resize", () => { applySafeInsets(); if (tab === "radar") sizeCanvas(); });
+applySafeInsets();
+// ---------- simulated BLE environment (stands in for the real scanner) ----------
+const PRIORITY_KEYWORDS = ["bodycam","watchcam","police","alpr","camera","dji","remote id",
+  "tile","tracker","sweep","antenna","detection","authority","fleet"];
+const CANDIDATES = [
+  { name:"iPhone 15", p:0.10 }, { name:"Galaxy Buds", p:0.08 }, { name:"Home WiFi AP", p:0.14 },
+  { name:"Pixel Watch", p:0.12 }, { name:"Motorola Bodycam", p:0.05 }, { name:"Genetec ALPR", p:0.05 },
+  { name:"DJI Remote ID", p:0.05 }, { name:"Tile Tracker", p:0.05 }, { name:"Fitness Band", p:0.10 },
+  { name:"BLE Beacon 0x1234", p:0.08 }, { name:"Smart Lock", p:0.07 }, { name:"Wireless Mouse", p:0.09 },
+  { name:"Security Panel", p:0.06 }, { name:"Nespresso Mini", p:0.05 }, { name:"Neighbor Watchcam", p:0.04 },
+  { name:"Echo Dot", p:0.07 }, { name:"Network Printer", p:0.06 }, { name:"Car Key Fob", p:0.08 },
+  { name:"Kasa Smart Plug", p:0.07 }, { name:"Fitness Treadmill", p:0.05 }, { name:"Wireless Earbuds Case", p:0.06 },
+];
+const rnd = (a,b)=>a+Math.random()*(b-a);
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const isPrio = d => PRIORITY_KEYWORDS.some(k => (d.name+" "+d.company+" "+d.uuids).toLowerCase().includes(k));
+const rssiStr = r => (r>=0?"+":"") + Math.round(r);
+const HISTORY = 12;
+const BARS = ['▁','▂','▃','▄','▅','▆','▇','█'];
+const LO = -100, HI = -20;
+function sparkline(d) {
+  if (!d.history || d.history.length === 0) return "";
+  let sb = "";
+  for (const r of d.history) {
+    const t = (r - LO) * 7 / (HI - LO);
+    let idx = Math.round(t);
+    if (idx < 0) idx = 0; if (idx > 7) idx = 7;
+    sb += BARS[idx];
+  }
+  return sb;
+}
+
+const devices = new Map(); // key -> {key,name,rssi,seen,company,uuids,priority,history}
+let scanning = false, tab = "list", sweep = 0, heading = 114, pressure = 1002;
+
+function ingest(name, rssi, prio) {
+  // private rotating addresses: a stable key per name keeps the list readable
+  const key = name + "|" + (rssi > -40 ? Math.floor(rssi/10) : "x");
+  let d = devices.get(key);
+  if (!d) { d = { key, name, company:"0x0000", uuids:"—", priority: prio, seen:0, history:[] }; devices.set(key,d); }
+  d.rssi = rssi; d.seen = Date.now();
+  if (prio !== undefined) d.priority = prio;
+  d.history.push(rssi);
+  if (d.history.length > HISTORY) d.history.shift();
+  render();
+}
+
+// simulated scan: every ~1.1s, 0-3 devices announce (often the same one re-announced)
+const scanTimer = setInterval(() => {
+  if (!scanning) return;
+  const n = 0 + Math.floor(Math.random()*3);
+  for (let i=0;i<n;i++) {
+    const c = pick(CANDIDATES);
+    const prio = isPrio(c);
+    const base = prio ? rnd(-95,-55) : rnd(-85,-40);
+    ingest(c.name, base + rnd(-6,6), prio);
+  }
+  // aging: drop anything silent > 120s
+  const now = Date.now();
+  for (const [k,d] of devices) if (now - d.seen > 120000) devices.delete(k);
+  render();
+}, 1100);
+
+// ---------- rendering ----------
+function sorted() {
+  return [...devices.values()].sort((a,b)=>
+    (a.priority!==b.priority ? (a.priority?-1:1) : b.rssi - a.rssi));
+}
+
+function render() {
+  const now = Date.now();
+  const fresh = [...devices.values()].filter(d=>now-d.seen<=10000).length;
+  const prioCount = [...devices.values()].filter(d=>d.priority).length;
+  const strongCount = [...devices.values()].filter(d=>d.rssi >= -70).length;
+  document.getElementById("hdr").textContent =
+    "RF SENTINEL · " + (scanning?"SCANNING":"STOPPED") +
+    "\n● " + prioCount + " PRIORITY · " + devices.size + " TOTAL · " + strongCount + " STRONG";
+
+  const list = document.getElementById("rows");
+  if (tab !== "list") return;
+  const all = sorted();
+  const MAX = 14;
+  let html = "";
+  let shown = 0;
+  for (const d of all) {
+    if (shown >= MAX) break;
+    const cls = d.priority ? "prio" : "dim";
+    const rcls = d.priority ? "rssi prio" : "rssi";
+    html += '<span class="' + cls + '">' + (d.priority?"■ ":"· ") + esc(d.name.slice(0, 16)) +
+            '</span> <span class="' + rcls + '">' + String(rssiStr(d.rssi)).padStart(5) +
+            ' dBm</span> <span class="spark">' + sparkline(d).slice(0, 8) + '</span><br>';
+    shown++;
+  }
+  if (all.length > shown) html += '<span class="more">··· +' + (all.length-shown) + ' more</span>';
+  if (all.length === 0) html = '<span class="dim">NO ADVERTISEMENTS · PRESS SCAN</span>';
+  list.innerHTML = html;
+
+  document.getElementById("rcTop").textContent = scanning ? "● SCANNING" : "○ STOPPED";
+  document.getElementById("rcMid").textContent = "BLE " + devices.size + " LIVE " + fresh +
+    "  " + Math.round(heading) + "°  " + Math.round(pressure) + "hPa";
+  const top = [...devices.values()].sort((a,b)=>b.rssi-a.rssi)[0];
+  document.getElementById("rcBot").textContent = top
+    ? top.name + " " + rssiStr(top.rssi) + "dBm" + (top.priority?" [PRIORITY]":"") +
+      "\n" + top.company + " " + top.uuids
+    : "NO ADVERTISEMENTS · PASSIVE BLE";
+}
+
+function esc(s){ return s.replace(/[&<>]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
+
+// ---------- radar canvas ----------
+const cv = document.getElementById("radarCanvas");
+const cx2 = cv.getContext("2d");
+function sizeCanvas() {
+  const r = cv.getBoundingClientRect();
+  cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio;
+}
+addEventListener("resize", sizeCanvas); sizeCanvas();
+
+function drawRadar() {
+  const w = cv.width, h = cv.height, cx = w/2, cy = h/2, rad = Math.min(w,h)/2;
+  cx2.clearRect(0,0,w,h);
+  cx2.fillStyle = "#000"; cx2.fillRect(0,0,w,h);
+  cx2.lineWidth = Math.max(1, w*0.0024);
+  cx2.strokeStyle = "#123a26";
+  for (let i=1;i<=4;i++) { cx2.beginPath(); cx2.arc(cx,cy,rad*i/4,0,7); cx2.stroke(); }
+  cx2.strokeStyle = "#174b32";
+  cx2.beginPath(); cx2.moveTo(cx-rad,cy); cx2.lineTo(cx+rad,cy); cx2.stroke();
+  cx2.beginPath(); cx2.moveTo(cx,cy-rad); cx2.lineTo(cx,cy+rad); cx2.stroke();
+  // heading tick
+  if (tab === "radar") {
+    const a = (heading - 90) * Math.PI/180;
+    cx2.strokeStyle = "#2e8b57";
+    cx2.beginPath();
+    cx2.moveTo(cx+Math.cos(a)*rad*0.86, cy+Math.sin(a)*rad*0.86);
+    cx2.lineTo(cx+Math.cos(a)*rad, cy+Math.sin(a)*rad);
+    cx2.stroke();
+    // sweep
+    sweep += 0.12;
+    cx2.strokeStyle = "#267a4b"; cx2.lineWidth = Math.max(1.5, w*0.0035);
+    cx2.beginPath(); cx2.moveTo(cx,cy);
+    cx2.lineTo(cx+Math.cos(sweep)*rad, cy+Math.sin(sweep)*rad);
+    cx2.stroke();
+  }
+  // blips (stable layout: angle from key hash, radius from RSSI)
+  const now = Date.now();
+  let i = 0;
+  for (const d of devices.values()) {
+    if (now - d.seen > 120000) continue;
+    const strength = Math.max(0.08, Math.min(1, (d.rssi+100)/65));
+    const rr = rad * (1-strength) * 0.92;
+    const a = i*2.399963229728653 + (d.key.split("|")[0].length%31)*0.08;
+    const x = cx + Math.cos(a)*rr, y = cy + Math.sin(a)*rr;
+    const age = now - d.seen;
+    cx2.fillStyle = d.priority ? "#ff6b35"
+      : age < 10000 ? "#69ffaa" : age < 45000 ? "#b58a39" : "#5a4a26";
+    cx2.beginPath();
+    cx2.arc(x,y,Math.max(3, rad*0.03),0,7);
+    cx2.fill();
+    i++;
+  }
+  requestAnimationFrame(drawRadar);
+}
+requestAnimationFrame(drawRadar);
+
+// fake heading/pressure drift for the radar HUD
+setInterval(() => {
+  heading = (heading + rnd(-6,6) + 360) % 360;
+  pressure = Math.round(pressure + rnd(-2,2));
+}, 3000);
+
+// ---------- tabs & controls ----------
+document.getElementById("tabList").onclick = () => setTab("list");
+document.getElementById("tabRadar").onclick = () => setTab("radar");
+document.getElementById("tabMap").onclick = () => setTab("map");
+function setTab(t) {
+  tab = t;
+  document.getElementById("listPanel").classList.toggle("hidden", t!=="list");
+  document.getElementById("radarPanel").classList.toggle("hidden", t!=="radar");
+  document.getElementById("mapPanel").classList.toggle("hidden", t!=="map");
+  document.getElementById("tabList").classList.toggle("on", t==="list");
+  document.getElementById("tabRadar").classList.toggle("on", t==="radar");
+  document.getElementById("tabMap").classList.toggle("on", t==="map");
+  if (t === "radar") sizeCanvas(); // hidden canvas has 0 size; size it when shown
+  render();
+}
+document.getElementById("scanBtn").onclick = () => {
+  scanning = !scanning;
+  document.getElementById("scanBtn").textContent = scanning ? "STOP" : "SCAN";
+  render();
+};
+document.getElementById("clearBtn").onclick = () => { devices.clear(); render(); };
+
+// seed so the screen isn't empty before the first simulated scan
+CANDIDATES.slice(0,10).forEach(c => ingest(c.name, rnd(-85,-45), isPrio(c)));
+scanning = true;
+document.getElementById("scanBtn").textContent = "STOP";
+render();
+</script>
+</body>
+</html>
