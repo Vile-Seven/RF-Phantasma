@@ -31,6 +31,17 @@ with tappable blips, per-device detail pages, and a full filters/settings page.
 - **Responsive UI** — coalesced re-rendering keeps the UI thread smooth even
   with 60+ live devices; content band auto-adjusts to the popped-out menu.
 
+## Screenshots
+
+| List (BLE + WiFi) | Radar | Filters & display |
+|---|---|---|
+| ![List](docs/screenshots/list.png) | ![Radar](docs/screenshots/radar.png) | ![Settings](docs/screenshots/settings.png) |
+
+## Design notes
+
+- `ui-dashboard.html` — the original in-browser UI prototype the watch layout was built from.
+- `UI_HANDOFF.md` — layout/geometry handoff for the round-face UI (band insets, rim placement).
+
 ## Important scope and limitations
 
 - This is an original lightweight implementation, not a port of RF Sentinel's
