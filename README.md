@@ -41,6 +41,8 @@ with tappable blips, per-device detail pages, and a full filters/settings page.
 
 - `ui-dashboard.html` — the original in-browser UI prototype the watch layout was built from.
 - `UI_HANDOFF.md` — layout/geometry handoff for the round-face UI (band insets, rim placement).
+- `SECURITY.md` — threat model, permission justifications and known limitations.
+- `CHANGELOG.md` — release history.
 
 ## Important scope and limitations
 
