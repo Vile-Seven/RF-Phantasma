@@ -9,7 +9,8 @@
         android:usesPermissionFlags="neverForLocation" />
     <!-- No ACCESS_FINE_LOCATION: with neverForLocation the scan is not location-derived,
          and declaring location permission can put the app on the watch's location deny list. -->
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- No WAKE_LOCK: nothing here holds the device awake; scanning is foreground-only
+         and capped at 10 minutes. -->
     <!-- v0.9.0: wrist buzz when a device is first flagged or escalates a tier. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- v0.11.0: WiFi device discovery. Android delivers WiFi scan results only

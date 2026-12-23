@@ -56,6 +56,11 @@ public class MainActivity extends Activity implements SensorEventListener {
     private static final long THROTTLE_WINDOW_MS = 30_000L;
     /** Hard cap on rendered rows (list scrolls now; this is a perf guard only). */
     private static final int MAX_ROWS = 60;
+    /** Hard cap on the in-memory device table. BLE advertisements and SSIDs are
+     *  attacker controlled: a random-address flood must not grow the map forever. */
+    private static final int MAX_DEVICES = 512;
+    /** Longest advertised name / SSID kept for display. */
+    private static final int MAX_NAME_CHARS = 48;
     /** RSSI at or above this counts as "STRONG" in the header. */
     private static final int STRONG_THRESHOLD = -70;
     /** Selectable list times (device drop after last-heard), seconds. */
@@ -1146,6 +1151,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             d.key = address; d.address = address;
             d.firstSeen = System.currentTimeMillis();
             devices.put(address, d);
+            if (devices.size() > MAX_DEVICES) evictOldest();
         }
         d.rssi = r.getRssi();
         d.seen = System.currentTimeMillis();
@@ -1155,7 +1161,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         while (d.history.size() > HISTORY_LEN) d.history.removeFirst();
         try {
             String n = r.getScanRecord() == null ? null : r.getScanRecord().getDeviceName();
-            if (n != null && !n.isEmpty()) d.name = n;
+            if (n != null && !n.isEmpty()) d.name = sanitizeText(n);
         } catch (Exception ignored) {}
         try {
             if (r.getScanRecord() != null) {
@@ -1274,6 +1280,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                     d.name = "Tower " + id;
                     d.firstSeen = System.currentTimeMillis();
                     devices.put(key, d);
+                    if (devices.size() > MAX_DEVICES) evictOldest();
                 }
                 d.rssi = dbm;
                 d.seen = System.currentTimeMillis();
@@ -1317,13 +1324,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             d.key = key; d.address = r.BSSID; d.radio = "WIF";
             d.firstSeen = System.currentTimeMillis();
             devices.put(key, d);
+            if (devices.size() > MAX_DEVICES) evictOldest();
         }
         d.rssi = r.level;
         d.seen = System.currentTimeMillis();
         d.samples++;
         d.history.addLast(d.rssi);
         while (d.history.size() > HISTORY_LEN) d.history.removeFirst();
-        String ssid = r.SSID == null ? "" : r.SSID.trim();
+        String ssid = r.SSID == null ? "" : sanitizeText(r.SSID.trim());
         d.name = ssid.isEmpty() ? "Hidden network" : ssid;
         d.company = r.capabilities != null && r.capabilities.contains("WPA") ? "SECURED"
                 : r.capabilities != null && r.capabilities.contains("WEP") ? "WEP" : "OPEN";
@@ -1360,6 +1368,35 @@ public class MainActivity extends Activity implements SensorEventListener {
         Iterator<Map.Entry<String, Device>> it = devices.entrySet().iterator();
         long dropAge = DROP_TIMES[dropIdx] * 1000L;
         while (it.hasNext()) if (now - it.next().getValue().seen > dropAge) it.remove();
+    }
+
+    /** Drops the least-recently-seen entry once the table is over MAX_DEVICES. */
+    private void evictOldest() {
+        String oldestKey = null;
+        long oldest = Long.MAX_VALUE;
+        for (Map.Entry<String, Device> e : devices.entrySet()) {
+            if (e.getValue().seen < oldest) { oldest = e.getValue().seen; oldestKey = e.getKey(); }
+        }
+        if (oldestKey != null && !oldestKey.equals(detailKey)) devices.remove(oldestKey);
+    }
+
+    /**
+     * Advertised names and WiFi SSIDs come from whoever is broadcasting, so they are
+     * untrusted input: drop C0/C1 controls, newlines and the bidi control block (which
+     * can reorder or disguise the rendered row), then cap the length.
+     */
+    static String sanitizeText(String s) {
+        if (s == null) return "";
+        StringBuilder out = new StringBuilder(Math.min(s.length(), MAX_NAME_CHARS));
+        for (int i = 0; i < s.length() && out.length() < MAX_NAME_CHARS; i++) {
+            char ch = s.charAt(i);
+            if (ch < 0x20 || (ch >= 0x7F && ch <= 0x9F)) continue;   // C0 / C1 controls
+            if (ch >= 0x200B && ch <= 0x200F) continue;              // ZWSP..RLM
+            if (ch >= 0x202A && ch <= 0x202E) continue;              // LRE..RLO
+            if (ch >= 0x2066 && ch <= 0x2069) continue;              // LRI..PDI
+            out.append(ch);
+        }
+        return out.toString().trim();
     }
 
     // ---------- status ----------
