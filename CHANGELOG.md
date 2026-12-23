@@ -122,4 +122,4 @@ the source; they are summaries, not release-by-release records.
   corresponding location-permission flow.
 
 [0.12.2]: https://github.com/Vile-Seven/RF-Phantasma/compare/v0.12.1...v0.12.2
-[0.12.1]: https://github.com/Vile-Seven/RF-Phantasma/releases/tag/v0.12.1
+[0.12.1]: https://github.com/Vile-Seven/RF-Phantasma/tree/v0.12.1
